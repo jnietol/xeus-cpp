@@ -409,12 +409,15 @@ endif ()
 # ====
 
 if (XEUS_CPP_BUILD_EXECUTABLE)
+    find_package(LLVM REQUIRED)
+    find_package(Clang REQUIRED)
+
     find_package(xeus-zmq ${xeus_zmq_REQUIRED_VERSION} REQUIRED)
     add_executable(xcpp ${XEUS_CPP_MAIN_SRC})
     target_compile_features(xcpp PRIVATE cxx_std_17)
     xeus_cpp_set_common_options(xcpp)
     xeus_cpp_set_kernel_options(xcpp)
-    target_link_libraries(xcpp PRIVATE xeus-zmq)
+    target_link_libraries(xcpp PRIVATE xeus-zmq clangAST clangBasic clangFrontend clangLex clangSema clangInterpreter)
 endif()
 
 if(EMSCRIPTEN)

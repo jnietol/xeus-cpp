@@ -56,7 +56,6 @@ option(XEUS_CPP_BUILD_EXECUTABLE "Build the xcpp executable" ON)
 
 option(XEUS_CPP_USE_SHARED_XEUS "Link xcpp with the xeus shared library (instead of the static library)" ON)
 option(XEUS_CPP_USE_SHARED_XEUS_CPP "Link xcpp with the xeus-cpp shared library (instead of the static library)" ON)
-option(XEUS_CPP_EMSCRIPTEN_WASM_BUILD "Build for wasm with emscripten" OFF)
 
 # Test options
 option(XEUS_CPP_BUILD_TESTS "xeus-cpp test suite" ON)
@@ -75,7 +74,6 @@ if(XEUS_CPP_ENABLE_CODE_COVERAGE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 if(EMSCRIPTEN)
-    add_compile_definitions(XEUS_CPP_EMSCRIPTEN_WASM_BUILD)
     message("Build with emscripten")
     set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS TRUE)
     set(XEUS_CPP_BUILD_SHARED OFF)
@@ -90,10 +88,10 @@ endif()
 # Dependencies
 # ============
 
-set(xeus_REQUIRED_VERSION 5.0.0)
-set(xeus_zmq_REQUIRED_VERSION 3.0.0)
-set(CppInterOp_REQUIRED_VERSION 1.8.0)
-set(xeus_lite_REQUIRED_VERSION 3.2.1)
+set(xeus_REQUIRED_VERSION 6.0.0)
+set(xeus_zmq_REQUIRED_VERSION 4.0.0)
+set(CppInterOp_REQUIRED_VERSION 1.9.0)
+set(xeus_lite_REQUIRED_VERSION 5.0.0)
 
 if (NOT TARGET xeus AND NOT TARGET xeus-static)
     find_package(xeus ${xeus_REQUIRED_VERSION} REQUIRED)
@@ -109,6 +107,7 @@ endif()
 
 find_package(argparse REQUIRED)
 find_package(pugixml REQUIRED)
+find_package(OpenMP)
 
 # Configuration
 # =============
@@ -130,14 +129,13 @@ function(configure_kernel kernel)
         string(APPEND XEUS_CPP_WASM_KERNEL_EXTRA_ARGS_JSON "\"${arg}\", ")
     endforeach()
   else()
-    set(XEUS_CPP_PATH "$ENV{PATH}")
-    set(XEUS_CPP_LD_LIBRARY_PATH "$ENV{LD_LIBRARY_PATH}")
     set(XEUS_CPP_INCLUDE_DIR ${CMAKE_INSTALL_PREFIX}/include)
+    if(${kernel} MATCHES "omp/$")
+      set(XEUS_CPP_OMP "${OpenMP_CXX_FLAGS}")
+    endif()
   endif()
   if (WIN32)
     string(REPLACE "\\" "/" kernel "${kernel}")
-    string(REPLACE "\\" "/" XEUS_CPP_PATH "${XEUS_CPP_PATH}")
-    string(REPLACE "\\" "/" XEUS_CPP_LD_LIBRARY_PATH "${XEUS_CPP_LD_LIBRARY_PATH}")
     string(REPLACE "\\" "/" XEUS_CPP_RESOURCE_DIR "${XEUS_CPP_RESOURCE_DIR}")
     string(REPLACE "\\" "/" XEUS_CPP_INCLUDE_DIR "${XEUS_CPP_INCLUDE_DIR}")
   endif()
@@ -169,6 +167,10 @@ configure_kernel("/share/jupyter/kernels/xcpp23/")
 configure_kernel("/share/jupyter/kernels/xc11/")
 configure_kernel("/share/jupyter/kernels/xc17/")
 configure_kernel("/share/jupyter/kernels/xc23/")
+if(NOT EMSCRIPTEN)
+  configure_kernel("/share/jupyter/kernels/xcpp23-omp/")
+  configure_kernel("/share/jupyter/kernels/xc23-omp/")
+endif()
 
 # Source files
 # ============
@@ -178,11 +180,9 @@ set(XEUS_CPP_HEADERS
     include/xeus-cpp/xholder.hpp
     include/xeus-cpp/xoptions.hpp
     include/xeus-cpp/xeus_cpp_config.hpp
-    include/xeus-cpp/xholder.hpp
     include/xeus-cpp/xinterpreter.hpp
     include/xeus-cpp/xmanager.hpp
     include/xeus-cpp/xmagics.hpp
-    include/xeus-cpp/xoptions.hpp
     include/xeus-cpp/xpreamble.hpp
     #src/xinspect.hpp
     #src/xsystem.hpp
@@ -343,9 +343,21 @@ macro(xeus_cpp_create_target target_name linkage output_name)
             target_compile_options(${target_name} PRIVATE "/MD$<$<CONFIG:Debug>:d>")
         endif()
     elseif (NOT EMSCRIPTEN)
-         find_package(CURL REQUIRED)
+        find_package(CURL REQUIRED)
+
+        # Add CURL_STATICLIB definition if linking statically
+        if (CURL_STATICLIB)
+            target_compile_definitions(${target_name} PUBLIC CURL_STATICLIB)
+        endif()
+
+        # Link against the correct libcurl target
+        if (CURL_FOUND)
+            target_include_directories(${target_name} PRIVATE ${CURL_INCLUDE_DIRS})
+            target_link_libraries(${target_name} PRIVATE ${CURL_LIBRARIES})
+        endif()
+
         # Curl initialised specifically for xassist
-        target_link_libraries(${target_name} PUBLIC ${XEUS_CPP_XEUS_TARGET} clangCppInterOp pugixml argparse::argparse CURL::libcurl)
+        target_link_libraries(${target_name} PUBLIC ${XEUS_CPP_XEUS_TARGET} clangCppInterOp pugixml argparse::argparse)
     else ()
         target_link_libraries(${target_name} PUBLIC ${XEUS_CPP_XEUS_TARGET} clangCppInterOp pugixml argparse::argparse)
     endif()
